@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cloudflare Firewall Analytics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/moment.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .card { @apply bg-white rounded-xl shadow-sm border border-gray-100 p-6; }
+        .drag-active { @apply border-blue-500 bg-blue-50; }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <!-- Top Navigation -->
+    <nav class="bg-slate-900 text-white p-4 sticky top-0 z-50 shadow-md">
+        <div class="container mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <i class="fa-solid fa-shield-halved text-orange-500 text-2xl"></i>
+                <h1 class="text-xl font-bold">Firewall Analytics</h1>
+            </div>
+            <div class="text-sm text-slate-400" id="file-status">No file loaded</div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="container mx-auto p-4 md:p-8 space-y-6">
+
+        <!-- File Upload Section -->
+        <div id="upload-zone" class="card border-2 border-dashed border-gray-300 text-center py-12 cursor-pointer transition-all hover:border-blue-400 group">
+            <div class="flex flex-col items-center gap-4">
+                <div class="p-4 bg-blue-50 rounded-full group-hover:bg-blue-100 transition-colors">
+                    <i class="fa-solid fa-cloud-arrow-up text-3xl text-blue-500"></i>
+                </div>
+                <div>
+                    <h3 class="text-lg font-semibold text-slate-700">Drop your JSON file here</h3>
+                    <p class="text-slate-500 text-sm mt-1">Supports Cloudflare Firewall Events JSON export</p>
+                </div>
+                <input type="file" id="file-input" class="hidden" accept=".json">
+                <button class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors" onclick="document.getElementById('file-input').click()">
+                    Browse Files
+                </button>
+            </div>
+        </div>
+
+        <!-- Dashboard (Hidden by default) -->
+        <div id="dashboard" class="hidden space-y-6">
+            
+            <!-- Key Stats Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="card border-l-4 border-l-blue-500">
+                    <p class="text-slate-500 text-sm font-medium">Total Events</p>
+                    <h2 class="text-3xl font-bold mt-1" id="stat-total">0</h2>
+                </div>
+                <div class="card border-l-4 border-l-red-500">
+                    <p class="text-slate-500 text-sm font-medium">Unique Attackers (IPs)</p>
+                    <h2 class="text-3xl font-bold mt-1" id="stat-ips">0</h2>
+                </div>
+                <div class="card border-l-4 border-l-orange-500">
+                    <p class="text-slate-500 text-sm font-medium">Top Target Path</p>
+                    <h2 class="text-lg font-bold mt-1 truncate" id="stat-path">-</h2>
+                </div>
+                <div class="card border-l-4 border-l-emerald-500">
+                    <p class="text-slate-500 text-sm font-medium">Top Country</p>
+                    <h2 class="text-3xl font-bold mt-1" id="stat-country">-</h2>
+                </div>
+            </div>
+
+            <!-- Charts Row 1 -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Timeline -->
+                <div class="card lg:col-span-2">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-lg">Traffic Volume Over Time</h3>
+                        <i class="fa-regular fa-clock text-slate-400"></i>
+                    </div>
+                    <div class="h-64">
+                        <canvas id="chart-timeline"></canvas>
+                    </div>
+                </div>
+                <!-- Actions -->
+                <div class="card">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-lg">Actions Taken</h3>
+                        <i class="fa-solid fa-gavel text-slate-400"></i>
+                    </div>
+                    <div class="h-64 flex justify-center">
+                        <canvas id="chart-actions"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Row 2 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Top Paths -->
+                <div class="card">
+                    <h3 class="font-bold text-lg mb-4">Top 10 Targeted Paths</h3>
+                    <div class="h-64">
+                        <canvas id="chart-paths"></canvas>
+                    </div>
+                </div>
+                <!-- Top Countries -->
+                <div class="card">
+                    <h3 class="font-bold text-lg mb-4">Top Source Countries</h3>
+                    <div class="h-64">
+                        <canvas id="chart-countries"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Row 3: User Agents & ASNs -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="card">
+                    <h3 class="font-bold text-lg mb-4">Top 10 User Agents</h3>
+                    <div class="h-64">
+                        <canvas id="chart-ua"></canvas>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3 class="font-bold text-lg mb-4">Top Source Networks (ASNs)</h3>
+                    <div class="h-64">
+                        <canvas id="chart-asn"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Table -->
+            <div class="card overflow-hidden">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-bold text-lg">Top 50 Recent Events</h3>
+                    <button id="export-csv" class="text-sm text-blue-600 hover:underline">Export CSV</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="bg-slate-50 text-slate-500 uppercase font-medium border-b">
+                            <tr>
+                                <th class="px-4 py-3">Time</th>
+                                <th class="px-4 py-3">Action</th>
+                                <th class="px-4 py-3">Method</th>
+                                <th class="px-4 py-3">Path</th>
+                                <th class="px-4 py-3">IP Address</th>
+                                <th class="px-4 py-3">Country</th>
+                                <th class="px-4 py-3">ASN</th>
+                            </tr>
+                        </thead>
+                        <tbody id="events-table-body" class="divide-y divide-slate-100">
+                            <!-- Rows injected by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // --- State Management ---
+        let rawData = [];
+        let charts = {};
+
+        // --- DOM Elements ---
+        const uploadZone = document.getElementById('upload-zone');
+        const fileInput = document.getElementById('file-input');
+        const dashboard = document.getElementById('dashboard');
+        const fileStatus = document.getElementById('file-status');
+
+        // --- Event Listeners ---
+        uploadZone.addEventListener('click', () => fileInput.click());
+        
+        uploadZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadZone.classList.add('drag-active');
+        });
+
+        uploadZone.addEventListener('dragleave', () => {
+            uploadZone.classList.remove('drag-active');
+        });
+
+        uploadZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadZone.classList.remove('drag-active');
+            const files = e.dataTransfer.files;
+            if (files.length) handleFile(files[0]);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) handleFile(e.target.files[0]);
+        });
+
+        // --- Core Logic ---
+
+        function handleFile(file) {
+            if (file.type !== "application/json") {
+                alert("Please upload a valid JSON file.");
+                return;
+            }
+
+            fileStatus.innerText = `Loading: ${file.name}...`;
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    rawData = JSON.parse(e.target.result);
+                    processData(rawData);
+                    fileStatus.innerText = `Loaded: ${file.name} (${rawData.length.toLocaleString()} events)`;
+                    dashboard.classList.remove('hidden');
+                    uploadZone.classList.add('hidden'); // Hide upload area to clean up UI
+                } catch (error) {
+                    console.error(error);
+                    alert("Error parsing JSON. Please ensure it is a valid Cloudflare export.");
+                    fileStatus.innerText = "Error loading file.";
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function processData(data) {
+            // 1. Stats Calculation
+            const total = data.length;
+            const uniqueIPs = new Set(data.map(d => d.clientIP)).size;
+            
+            const paths = countBy(data, 'clientRequestPath');
+            const topPath = Object.keys(paths).reduce((a, b) => paths[a] > paths[b] ? a : b, '-');
+            
+            const countries = countBy(data, 'clientCountryName');
+            const topCountry = Object.keys(countries).reduce((a, b) => countries[a] > countries[b] ? a : b, '-');
+
+            // Update Cards
+            document.getElementById('stat-total').innerText = total.toLocaleString();
+            document.getElementById('stat-ips').innerText = uniqueIPs.toLocaleString();
+            document.getElementById('stat-path').innerText = topPath;
+            document.getElementById('stat-path').title = topPath; // Tooltip for long paths
+            document.getElementById('stat-country').innerText = topCountry;
+
+            // 2. Chart Preparation
+            renderTimeline(data);
+            renderActions(data);
+            renderBarChart(data, 'clientRequestPath', 'chart-paths', 'Top Target Paths', 10);
+            renderBarChart(data, 'clientCountryName', 'chart-countries', 'Top Countries', 10);
+            renderBarChart(data, 'userAgent', 'chart-ua', 'Top User Agents', 5); // Limit UA to top 5 as they are long
+            renderBarChart(data, 'clientASNDescription', 'chart-asn', 'Top ASNs', 10);
+
+            // 3. Table Population
+            renderTable(data.slice(0, 50)); // First 50 for performance
+        }
+
+        // --- Helper Functions ---
+
+        function countBy(data, key) {
+            return data.reduce((acc, curr) => {
+                const val = curr[key] || 'Unknown';
+                acc[val] = (acc[val] || 0) + 1;
+                return acc;
+            }, {});
+        }
+
+        function destroyChart(canvasId) {
+            if (charts[canvasId]) {
+                charts[canvasId].destroy();
+            }
+        }
+
+        // --- Chart Renderers ---
+
+        function renderTimeline(data) {
+            destroyChart('chart-timeline');
+            
+            // Group by hour (or minute if dataset is dense, simplistic approach here)
+            const timeMap = {};
+            data.forEach(d => {
+                // Round to nearest hour: 2023-10-27T10:00:00
+                const time = moment(d.datetime).startOf('hour').toISOString(); 
+                timeMap[time] = (timeMap[time] || 0) + 1;
+            });
+
+            const sortedKeys = Object.keys(timeMap).sort();
+            const values = sortedKeys.map(k => timeMap[k]);
+            const labels = sortedKeys.map(k => moment(k).format('MMM D, HH:mm'));
+
+            const ctx = document.getElementById('chart-timeline').getContext('2d');
+            charts['chart-timeline'] = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Requests per Hour',
+                        data: values,
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        fill: true,
+                        tension: 0.3
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+
+        function renderActions(data) {
+            destroyChart('chart-actions');
+            const counts = countBy(data, 'action');
+            
+            const ctx = document.getElementById('chart-actions').getContext('2d');
+            charts['chart-actions'] = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(counts),
+                    datasets: [{
+                        data: Object.values(counts),
+                        backgroundColor: ['#ef4444', '#f97316', '#3b82f6', '#10b981', '#6b7280'],
+                        borderWidth: 0
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+
+        function renderBarChart(data, key, canvasId, label, limit = 10) {
+            destroyChart(canvasId);
+            const counts = countBy(data, key);
+            
+            // Sort and Slice
+            const sorted = Object.entries(counts)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, limit);
+
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            charts[canvasId] = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sorted.map(i => i[0].length > 20 ? i[0].substring(0, 20) + '...' : i[0]), // Truncate long labels
+                    datasets: [{
+                        label: 'Count',
+                        data: sorted.map(i => i[1]),
+                        backgroundColor: '#6366f1',
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                title: (items) => sorted[items[0].dataIndex][0] // Show full label on hover
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderTable(data) {
+            const tbody = document.getElementById('events-table-body');
+            tbody.innerHTML = '';
+
+            data.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition-colors";
+                
+                // Color code action
+                let actionColor = 'text-slate-600';
+                if(row.action === 'block') actionColor = 'text-red-600 font-bold';
+                if(row.action === 'challenge') actionColor = 'text-orange-600 font-bold';
+
+                tr.innerHTML = `
+                    <td class="px-4 py-3 whitespace-nowrap text-slate-500">${moment(row.datetime).format('MMM D, HH:mm:ss')}</td>
+                    <td class="px-4 py-3 capitalize ${actionColor}">${row.action}</td>
+                    <td class="px-4 py-3 font-mono text-xs">${row.clientRequestHTTPMethodName}</td>
+                    <td class="px-4 py-3 font-mono text-xs truncate max-w-[200px]" title="${row.clientRequestPath}">${row.clientRequestPath}</td>
+                    <td class="px-4 py-3 font-mono text-xs">${row.clientIP}</td>
+                    <td class="px-4 py-3">${row.clientCountryName}</td>
+                    <td class="px-4 py-3 text-xs truncate max-w-[150px]" title="${row.clientASNDescription}">${row.clientASNDescription}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+    </script>
+</body>
+</html>
